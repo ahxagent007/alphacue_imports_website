@@ -27,7 +27,9 @@ DEFAULT_ACCOUNTS = [
     ('1030', 'bKash',                         A.TYPE_MOBILE_MONEY,     'bKash merchant / personal wallet'),
     ('1040', 'Nagad',                         A.TYPE_MOBILE_MONEY,     'Nagad wallet'),
     ('1200', 'Money Owed By Customers',       A.TYPE_RECEIVABLE,       'Total unpaid customer invoices (per-client accounts sit under this)'),
+    ('1220', 'Owed By Daraz Choice',          A.TYPE_RECEIVABLE,       'Imported Daraz Choice statements not yet paid out'),
     ('1300', 'Stock on Hand',                 A.TYPE_INVENTORY,        'Value of goods currently in stock, at landed cost'),
+    ('1310', 'Stock at Daraz Choice',         A.TYPE_INVENTORY,        'Goods sent to Daraz Choice on credit, at tranche cost'),
     ('1350', 'Goods in Transit',              A.TYPE_GOODS_IN_TRANSIT, 'Paid for, shipped, not yet received'),
     ('1400', 'Loans Given Out',               A.TYPE_LOAN_RECEIVABLE,  'Money lent to others, still to come back'),
 
@@ -43,6 +45,7 @@ DEFAULT_ACCOUNTS = [
 
     ('4010', 'Product Sales',                 A.TYPE_INCOME,           'Revenue from goods sold'),
     ('4020', 'Delivery Charges Collected',    A.TYPE_INCOME,           'Delivery fees charged to customers'),
+    ('4030', 'Daraz Choice Sales',            A.TYPE_INCOME,           'What Daraz Choice buyers paid for our goods'),
     ('4900', 'Other Income',                  A.TYPE_INCOME,           'Anything earned outside normal sales'),
     ('4910', 'Interest Income',               A.TYPE_INCOME,           'Interest earned on money you lent out'),
 
@@ -58,6 +61,8 @@ DEFAULT_ACCOUNTS = [
     ('5160', 'Bank & Payment Charges',        A.TYPE_EXPENSE,          'bKash/Nagad cash-out fees, bank charges'),
     ('5170', 'Stock Write-off & Damage',      A.TYPE_EXPENSE,          'Goods lost, broken or written off'),
     ('5180', 'Interest Expense',              A.TYPE_EXPENSE,          'Interest paid on money you borrowed'),
+    ('5190', 'Marketplace Fees',              A.TYPE_EXPENSE,          'Daraz service and channel fees'),
+    ('5195', 'Investor Profit Share',         A.TYPE_EXPENSE,          "Investors' share of profit on Daraz Choice units they funded"),
     ('5900', 'Miscellaneous Expense',         A.TYPE_EXPENSE,          'Anything that fits nowhere else'),
 ]
 

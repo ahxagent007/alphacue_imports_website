@@ -1,0 +1,80 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Import Daraz Choice statements{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / Import</div>
+<div class="page-head">
+  <div>
+    <h1>Import Statements</h1>
+    <p>In the Daraz Choice seller center: Finance → My Statement → <strong>Download</strong> on each week.</p>
+  </div>
+</div>
+
+{% if results %}
+  <div class="card">
+    <div class="card-head"><span class="card-title">Result</span></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Statement</th><th>File</th><th class="num">Sub-orders</th><th class="num">Payout</th><th>Outcome</th></tr></thead>
+        <tbody>
+          {% for r in results %}
+            <tr>
+              <td class="code-ref"><a href="{% url 'finance:choice_settlement_detail' r.settlement.pk %}">{{ r.statement.statement_no }}</a></td>
+              <td class="muted">{{ r.statement.filename }}</td>
+              <td class="num">{{ r.statement.sub_orders|length }}</td>
+              <td class="num money">৳{{ r.statement.net|floatformat:2 }}</td>
+              <td>
+                {% if r.outcome == 'imported' %}<span class="pill pill-ok">Imported</span>
+                {% elif r.outcome == 'status_updated' %}<span class="pill pill-warn">Already in — status updated</span>
+                {% else %}<span class="pill pill-muted">Already in — no change</span>{% endif %}
+                {% for product, n in r.untracked.items %}<span class="pill pill-bad">{{ product.display_name }}: {{ n }} untracked</span>{% endfor %}
+                {% if r.statement.unknown_fee_names %}
+                  <div class="muted" style="font-size:.75rem;margin-top:.3rem">New fee type(s), counted as fees: {{ r.statement.unknown_fee_names|join:", " }}</div>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+
+{% if new_products %}
+  <div class="alert alert-warning">
+    New product(s) found: {% for p in new_products %}<a href="{% url 'finance:choice_product_detail' p.pk %}">{{ p.display_name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+  </div>
+{% endif %}
+
+<div class="card">
+  <div class="card-body">
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="form-grid">
+        {% include 'finance/partials/field.html' with field=form.files %}
+        <div class="form-field">
+          <label style="display:flex;gap:.5rem;align-items:center;font-weight:500">{{ form.allow_untracked }} {{ form.allow_untracked.label }}</label>
+          <div class="form-help">{{ form.allow_untracked.help_text }}</div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-gold btn-lg">Import</button>
+          <a href="{% url 'finance:choice_dashboard' %}" class="btn btn-ghost btn-lg">Cancel</a>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">What happens</span></div>
+  <div class="card-body muted" style="font-size:.85rem;line-height:1.75">
+    <p>Each sub-order is one unit. Sold units come out of each product's tranches oldest first, and every unit's net
+       (buyer price less Daraz's fees) is split between the investor who funded it and AlphaCue.</p>
+    <p>Files are applied oldest first and all together: if one is refused, none are imported. A statement imported
+       again only updates its Daraz status. A new product found in a file is added even when the import is refused,
+       so you can add its tranches and try again.</p>
+    <p>Investor shares become payable only once you record that Daraz's money for that statement has arrived.</p>
+  </div>
+</div>
+{% endblock %}

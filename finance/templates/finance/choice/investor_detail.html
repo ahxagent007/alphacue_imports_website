@@ -1,0 +1,168 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}{{ investor.name }} — Daraz Choice{% endblock %}
+
+{% block extra_head %}
+<style>
+  @media print{
+    .admin-header,.sidebar,.no-print{display:none !important}
+    .admin-main{padding:0}body{background:#fff}
+    @page{margin:14mm}
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="crumb no-print"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / {{ investor.name }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ investor.name }} — Daraz Choice</h1>
+    <p>Units funded, what they earned, and what has been paid.</p>
+  </div>
+  <div class="no-print" style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <button onclick="window.print()" class="btn btn-ghost btn-lg">Print</button>
+    <a href="{% url 'finance:investor_detail' investor.pk %}" class="btn btn-ghost btn-lg">Investor profile</a>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="stat-box gold"><div class="stat-num">৳{{ s.due|floatformat:2 }}</div><div class="stat-lbl">Due now</div>
+    <div class="stat-sub">From statements Daraz has paid</div></div>
+  <div class="stat-box info"><div class="stat-num">৳{{ s.earned_pending|floatformat:2 }}</div><div class="stat-lbl">Pending</div>
+    <div class="stat-sub">Waiting on Daraz</div></div>
+  <div class="stat-box success"><div class="stat-num">৳{{ s.profit|floatformat:2 }}</div><div class="stat-lbl">Profit earned</div>
+    <div class="stat-sub">{{ s.units_sold }} unit(s) sold</div></div>
+  <div class="stat-box warning"><div class="stat-num">৳{{ s.capital_in_stock|floatformat:2 }}</div><div class="stat-lbl">Capital still in goods</div>
+    <div class="stat-sub">{{ s.units_left }} unit(s) at Daraz</div></div>
+</div>
+
+{% if s.capital_damaged %}
+  <div class="alert alert-warning">৳{{ s.capital_damaged|floatformat:2 }} of capital was lost to damaged or missing units.</div>
+{% endif %}
+{% if s.account and s.ledger_owed < 0 %}
+  <div class="alert alert-warning no-print">
+    The books show {{ investor.name }} owing <em>us</em> ৳{{ s.ledger_owed|floatformat:2 }}. That usually means units were sent from our own stock for them,
+    but the cash they gave for those units was never recorded. Record it below as funding.
+  </div>
+{% endif %}
+
+<div class="card no-print">
+  <div class="card-head"><span class="card-title">Pay out, or record funding</span></div>
+  <div class="card-body">
+    <form method="post" action="{% url 'finance:choice_investor_money' investor.pk %}" novalidate>
+      {% csrf_token %}
+      <div class="form-grid">
+        {% include 'finance/partials/field.html' with field=form.kind %}
+        <div class="form-row">
+          {% include 'finance/partials/field.html' with field=form.amount %}
+          {% include 'finance/partials/field.html' with field=form.date %}
+        </div>
+        <div class="form-row">
+          {% include 'finance/partials/field.html' with field=form.account %}
+          {% include 'finance/partials/field.html' with field=form.reference %}
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-gold btn-lg">Record</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Tranches</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Product</th><th>#</th><th class="num">Units</th><th class="num">Cost</th><th class="num">Share</th><th class="num">Sold</th><th class="num">Damaged</th><th class="num">Left</th></tr></thead>
+      <tbody>
+        {% for t in tranches %}
+          <tr>
+            <td><a href="{% url 'finance:choice_product_detail' t.product.pk %}">{{ t.product.display_name }}</a></td>
+            <td>{{ t.sequence }}</td>
+            <td class="num">{{ t.quantity }}</td>
+            <td class="num money">৳{{ t.unit_cost|floatformat:2 }}</td>
+            <td class="num">{{ t.profit_share_percent|floatformat:"-3" }}%</td>
+            <td class="num">{{ t.qty_sold }}</td>
+            <td class="num">{% if t.qty_damaged %}{{ t.qty_damaged }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num"><strong>{{ t.qty_remaining }}</strong></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8"><div class="empty-state"><p>No tranches yet.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Earnings by week</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Statement</th><th>Period</th><th class="num">Units</th><th class="num">Net</th><th class="num">Cost back</th><th class="num">Profit share</th><th class="num">Earned</th><th>Daraz paid?</th></tr></thead>
+      <tbody>
+        {% for row in per_statement %}
+          <tr>
+            <td class="code-ref"><a href="{% url 'finance:choice_settlement_detail' row.settlement %}">{{ row.settlement__statement_no }}</a></td>
+            <td>{{ row.settlement__period_start|date:"d M" }} — {{ row.settlement__period_end|date:"d M Y" }}</td>
+            <td class="num">{{ row.units }}</td>
+            <td class="num money">৳{{ row.net|floatformat:2 }}</td>
+            <td class="num money">৳{{ row.cost|floatformat:2 }}</td>
+            <td class="num money">৳{{ row.profit|floatformat:2 }}</td>
+            <td class="num"><strong class="money">৳{{ row.amount|floatformat:2 }}</strong></td>
+            <td>{% if row.settlement__received_date %}<span class="pill pill-ok">Yes</span>{% else %}<span class="pill pill-muted">Pending</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8"><div class="empty-state"><p>Nothing sold from {{ investor.name }}'s units yet.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Payouts and funding</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Kind</th><th>Account</th><th>Reference</th><th class="num">Amount</th><th class="no-print"></th></tr></thead>
+      <tbody>
+        {% for m in movements %}
+          <tr>
+            <td>{{ m.date|date:"d M Y" }}</td>
+            <td>{{ m.get_kind_display }}</td>
+            <td>{{ m.account.name }}</td>
+            <td>{{ m.reference }}</td>
+            <td class="num"><span class="money {% if m.kind == 'payout' %}neg{% else %}pos{% endif %}">৳{{ m.amount|floatformat:2 }}</span></td>
+            <td class="num no-print">
+              {% if m.is_reversed %}<span class="pill pill-bad">Undone</span>
+              {% else %}
+                <form method="post" action="{% url 'finance:choice_investor_money_undo' m.pk %}" style="display:flex;gap:.35rem;justify-content:flex-end"
+                      onsubmit="return confirm('Undo this entry? The opposite will be posted and both stay in the history.');">
+                  {% csrf_token %}
+                  <input type="text" name="reason" placeholder="Reason" required class="form-input" style="width:130px;font-size:.75rem;padding:.35rem .5rem">
+                  <button type="submit" class="btn btn-ghost" style="border-color:#EF4444;color:#991B1B">Undo</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><div class="empty-state"><p>No payouts yet.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if damages %}
+<div class="card">
+  <div class="card-head"><span class="card-title">Damaged units carried</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Product</th><th class="num">Units</th><th class="num">Capital lost</th><th>Note</th></tr></thead>
+      <tbody>
+        {% for d in damages %}
+          <tr><td>{{ d.date|date:"d M Y" }}</td><td>{{ d.tranche.product.display_name }}</td><td class="num">{{ d.quantity }}</td>
+            <td class="num money">৳{{ d.cost|floatformat:2 }}</td><td>{{ d.note }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

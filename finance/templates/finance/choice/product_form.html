@@ -1,0 +1,23 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Edit {{ product.display_name }}{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> /
+  <a href="{% url 'finance:choice_product_detail' product.pk %}">{{ product.display_name }}</a> / Edit</div>
+<div class="page-head"><div><h1>Edit product</h1><p>SKU ID {{ product.sku_id }} · {{ product.seller_sku }}</p></div></div>
+
+<div class="card"><div class="card-body">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="form-grid">
+      {% include 'finance/partials/field.html' with field=form.name %}
+      {% include 'finance/partials/field.html' with field=form.variant %}
+      <div class="form-field"><label style="display:flex;gap:.5rem;align-items:center">{{ form.is_active }} Active</label></div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-gold btn-lg">Save</button>
+        <a href="{% url 'finance:choice_product_detail' product.pk %}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div></div>
+{% endblock %}

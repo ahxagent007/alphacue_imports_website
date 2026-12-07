@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import choice_views, views
 
 app_name = 'finance'
 
@@ -109,6 +109,36 @@ urlpatterns = [
     path('manage/finance/parties/<int:pk>/delete/', views.party_delete, name='party_delete'),
     path('manage/finance/invoices/<int:pk>/delete/', views.invoice_delete, name='invoice_delete'),
     path('manage/finance/purchases/<int:pk>/delete/', views.purchase_delete, name='purchase_delete'),
+
+    # ── Daraz Choice ──────────────────────────────────────────────────────
+    path('manage/finance/choice/', choice_views.choice_dashboard, name='choice_dashboard'),
+    path('manage/finance/choice/import/', choice_views.choice_import, name='choice_import'),
+    path('manage/finance/choice/statements/<int:pk>/', choice_views.choice_settlement_detail,
+         name='choice_settlement_detail'),
+    path('manage/finance/choice/statements/<int:pk>/receive/', choice_views.choice_settlement_receive,
+         name='choice_settlement_receive'),
+    path('manage/finance/choice/statements/<int:pk>/unreceive/', choice_views.choice_settlement_unreceive,
+         name='choice_settlement_unreceive'),
+    path('manage/finance/choice/statements/<int:pk>/undo/', choice_views.choice_settlement_undo,
+         name='choice_settlement_undo'),
+    path('manage/finance/choice/products/<int:pk>/', choice_views.choice_product_detail,
+         name='choice_product_detail'),
+    path('manage/finance/choice/products/<int:pk>/edit/', choice_views.choice_product_edit,
+         name='choice_product_edit'),
+    path('manage/finance/choice/products/<int:pk>/tranches/new/', choice_views.choice_tranche_create,
+         name='choice_tranche_create'),
+    path('manage/finance/choice/products/<int:pk>/damage/', choice_views.choice_damage_create,
+         name='choice_damage_create'),
+    path('manage/finance/choice/tranches/<int:pk>/remove/', choice_views.choice_tranche_remove,
+         name='choice_tranche_remove'),
+    path('manage/finance/choice/damage/<int:pk>/undo/', choice_views.choice_damage_undo,
+         name='choice_damage_undo'),
+    path('manage/finance/choice/investors/<int:pk>/', choice_views.choice_investor_detail,
+         name='choice_investor_detail'),
+    path('manage/finance/choice/investors/<int:pk>/money/', choice_views.choice_investor_money,
+         name='choice_investor_money'),
+    path('manage/finance/choice/investor-money/<int:pk>/undo/', choice_views.choice_investor_money_undo,
+         name='choice_investor_money_undo'),
 
     # ── Reports ───────────────────────────────────────────────────────────
     path('manage/finance/reports/profit-loss/', views.profit_loss, name='profit_loss'),

@@ -1,0 +1,52 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Add tranche — {{ product.display_name }}{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> /
+  <a href="{% url 'finance:choice_product_detail' product.pk %}">{{ product.display_name }}</a> / Add tranche</div>
+<div class="page-head">
+  <div>
+    <h1>Add tranche</h1>
+    <p>A block of {{ product.display_name }} units and who funded them. It goes to the back of the queue: it sells once every earlier tranche has run out.</p>
+  </div>
+</div>
+
+{% if existing %}
+  <div class="alert alert-success" style="font-size:.85rem">
+    Already in the queue:
+    {% for t in existing %}#{{ t.sequence }} {{ t.owner_name }} ({{ t.qty_remaining }}/{{ t.quantity }} left){% if not forloop.last %} → {% endif %}{% endfor %}
+  </div>
+{% endif %}
+
+<div class="card"><div class="card-body">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="form-grid">
+      {% include 'finance/partials/field.html' with field=form.investor %}
+      <div class="form-row">
+        {% include 'finance/partials/field.html' with field=form.quantity %}
+        {% include 'finance/partials/field.html' with field=form.profit_share_percent %}
+      </div>
+      {% include 'finance/partials/field.html' with field=form.goods_source %}
+      <div class="form-row">
+        {% include 'finance/partials/field.html' with field=form.unit_cost %}
+        {% include 'finance/partials/field.html' with field=form.start_date %}
+      </div>
+      {% include 'finance/partials/field.html' with field=form.notes %}
+      <div class="form-actions">
+        <button type="submit" class="btn btn-gold btn-lg">Add tranche</button>
+        <a href="{% url 'finance:choice_product_detail' product.pk %}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div></div>
+
+<div class="card"><div class="card-head"><span class="card-title">How each unit is split</span></div>
+  <div class="card-body muted" style="font-size:.85rem;line-height:1.75">
+    <p><strong>Net</strong> = what the buyer paid less Daraz's fees. <strong>Profit</strong> = net − cost per unit.</p>
+    <p>The investor gets their cost back plus their % of the profit; AlphaCue keeps the rest. If the units are damaged or lost, the investor carries their cost.</p>
+    <p><strong>Already at Daraz</strong>: the investor's capital is booked as now sitting in these goods. <strong>Sent from our own stock</strong>: the units leave our stock at their real cost now; record the investor's cash separately as funding on their Daraz Choice page.</p>
+  </div>
+</div>
+{% endblock %}

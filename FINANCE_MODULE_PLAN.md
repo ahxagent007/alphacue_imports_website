@@ -472,3 +472,45 @@ PUR-119    2026-07-21   200         ৳11.40         150
 6. Negative stock — block the sale outright, or allow it and flag for correction?
 7. Damaged/lost goods — write off to an expense account, or absorb into the
    correction %?
+
+---
+
+## M11 — Daraz Choice consignment (added 2026-12-08)
+
+Goods go to Daraz Choice on credit; Daraz pays a weekly statement. Each product's
+units are funded in ordered **tranches** (first 100 pcs by investor A, next 200 by
+investor B, …), used up **first in, first out**.
+
+**Owner's rules:** per unit sold, the investor gets their **cost back plus their %
+of the profit** (profit = Daraz net − cost); AlphaCue keeps the rest. **Damaged or
+lost units are carried by the investor** who funded them.
+
+**Weekly flow**
+1. Finance → My Statement → Download each week's `.xlsx` (one row per fee per
+   sub-order; each sub-order is one unit).
+2. Daraz Choice → Import statements. Files are applied oldest first, all or
+   nothing. New SKUs become products automatically; an import that sells more
+   units than the tranches hold is refused until tranches are added.
+3. When Daraz's money lands, open the statement and **Record payment received**.
+   Only then do investor shares from it become payable.
+4. On each investor's Daraz Choice page: pay out, or record funding they sent.
+
+**Ledger**
+
+| Code | Account | Moves when |
+|---|---|---|
+| 1220 | Owed By Daraz Choice | statement imported / payout received |
+| 1310 | Stock at Daraz Choice | tranche added / units sold or damaged |
+| 4030 | Daraz Choice Sales | statement imported (what buyers paid) |
+| 5190 | Marketplace Fees | statement imported (service + channel fees) |
+| 5195 | Investor Profit Share | statement imported (investors' cut of profit) |
+| 2300-*id* | Owed to *investor* — Daraz Choice | capital in goods + profit − damage − payouts |
+
+**Undo:** the newest statement can be undone (units return to their tranches); a
+recorded receipt can be taken back unless an investor was already paid from it;
+tranches with no sales and damage entries can be removed. Every undo is a
+reversal — the ledger keeps both entries.
+
+**Not built yet:** Return from Warehouse (units coming back to us), Live Inventory
+import for automatic reconciliation. Pre-tracking sales are not imported — enter
+each tranche with the units it still has.

@@ -1,0 +1,126 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}{{ settlement.statement_no }}{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / {{ settlement.statement_no }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ settlement.statement_no }}</h1>
+    <p>{{ settlement.period_start|date:"d M Y" }} — {{ settlement.period_end|date:"d M Y" }}
+      · Daraz says: {{ settlement.get_daraz_status_display }}
+      {% if settlement.transaction %} · <a href="{% url 'finance:transaction_detail' settlement.transaction.pk %}">{{ settlement.transaction.reference_no }}</a>{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="stat-box info"><div class="stat-num">{{ settlement.units_sold }}</div><div class="stat-lbl">Units sold</div>
+    {% if settlement.units_returned %}<div class="stat-sub">{{ settlement.units_returned }} refunded</div>{% endif %}</div>
+  <div class="stat-box gold"><div class="stat-num">৳{{ settlement.gross_sales|floatformat:2 }}</div><div class="stat-lbl">Buyers paid</div></div>
+  <div class="stat-box danger"><div class="stat-num">৳{{ settlement.fees_total|floatformat:2 }}</div><div class="stat-lbl">Daraz fees</div></div>
+  <div class="stat-box success"><div class="stat-num">৳{{ settlement.net_payout|floatformat:2 }}</div><div class="stat-lbl">Payout</div></div>
+</div>
+
+{% if settlement.units_untracked %}
+  <div class="alert alert-warning">{{ settlement.units_untracked }} unit(s) had no tranche left and were booked as AlphaCue's at zero cost.</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Daraz's payment</span></div>
+  <div class="card-body">
+    {% if settlement.is_received %}
+      <p>Received <strong>{{ settlement.received_date|date:"d M Y" }}</strong> into <strong>{{ settlement.received_into.name }}</strong>.
+        Investor shares from this statement are payable.</p>
+      <form method="post" action="{% url 'finance:choice_settlement_unreceive' settlement.pk %}" style="display:flex;gap:.5rem;margin-top:.8rem;flex-wrap:wrap"
+            onsubmit="return confirm('Take back this receipt? The opposite entry will be posted.');">
+        {% csrf_token %}
+        <input type="text" name="reason" class="form-input" placeholder="Reason" required style="max-width:240px">
+        <button type="submit" class="btn btn-ghost" style="border-color:#EF4444;color:#991B1B">Take back receipt</button>
+      </form>
+    {% else %}
+      <p class="muted" style="margin-bottom:.8rem">When ৳{{ settlement.net_payout|floatformat:2 }} lands in your account, record it here. Until then the investors' shares from this statement show as pending.</p>
+      <form method="post" action="{% url 'finance:choice_settlement_receive' settlement.pk %}">
+        {% csrf_token %}
+        <div class="form-grid"><div class="form-row">
+          {% include 'finance/partials/field.html' with field=receive_form.account %}
+          {% include 'finance/partials/field.html' with field=receive_form.date %}
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-gold btn-lg">Record payment received</button></div></div>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Split by owner</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Owner</th><th class="num">Units</th><th class="num">Net</th><th class="num">Cost back</th><th class="num">Investor profit</th><th class="num">Investor gets</th><th class="num">AlphaCue profit</th></tr></thead>
+      <tbody>
+        {% for row in breakdown.by_owner %}
+          <tr>
+            <td>{% if row.tranche__investor %}<a href="{% url 'finance:choice_investor_detail' row.tranche__investor %}"><strong>{{ row.tranche__investor__name }}</strong></a>{% else %}<strong>AlphaCue</strong>{% endif %}</td>
+            <td class="num">{{ row.units }}</td>
+            <td class="num money">৳{{ row.net|floatformat:2 }}</td>
+            <td class="num money">{% if row.tranche__investor %}৳{{ row.cost|floatformat:2 }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num money">৳{{ row.investor_profit|floatformat:2 }}</td>
+            <td class="num"><strong class="money">৳{{ row.investor_amount|floatformat:2 }}</strong></td>
+            <td class="num money">৳{{ row.own|floatformat:2 }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">By product</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Product</th><th class="num">Sold</th><th class="num">Refunded</th><th class="num">Buyers paid</th><th class="num">Fees</th><th class="num">Net</th><th class="num">Cost</th><th class="num">To investors</th><th class="num">AlphaCue profit</th></tr></thead>
+      <tbody>
+        {% for row in breakdown.by_product %}
+          <tr>
+            <td><a href="{% url 'finance:choice_product_detail' row.product %}">{{ row.product__name|default:row.product__seller_sku }}</a>
+              {% if row.untracked %}<span class="pill pill-bad">{{ row.untracked }} untracked</span>{% endif %}</td>
+            <td class="num">{{ row.sold }}</td>
+            <td class="num">{% if row.returned %}{{ row.returned }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num money">৳{{ row.gross|floatformat:2 }}</td>
+            <td class="num"><span class="money neg">৳{{ row.fees|floatformat:2 }}</span></td>
+            <td class="num money">৳{{ row.net|floatformat:2 }}</td>
+            <td class="num money">৳{{ row.cost|floatformat:2 }}</td>
+            <td class="num money">৳{{ row.investor|floatformat:2 }}</td>
+            <td class="num money">৳{{ row.own|floatformat:2 }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Every sub-order ({{ lines|length }})</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Sub-order</th><th>Product</th><th>Kind</th><th>Tranche</th><th class="num">Buyer paid</th><th class="num">Fees</th><th class="num">Net</th><th class="num">Investor gets</th><th class="num">AlphaCue</th></tr></thead>
+      <tbody>
+        {% for line in lines %}
+          <tr>
+            <td class="code-ref">{{ line.sub_order_no }}</td>
+            <td>{{ line.product.display_name }}</td>
+            <td>{% if line.kind == 'sale' %}Sale{% elif line.kind == 'return' %}<span class="pill pill-warn">Refund</span>{% else %}<span class="pill pill-muted">Fee</span>{% endif %}</td>
+            <td>{% if line.tranche %}#{{ line.tranche.sequence }} {{ line.tranche.owner_name }}{% elif line.kind == 'sale' %}<span class="pill pill-bad">untracked</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num money">৳{{ line.buyer_price|floatformat:2 }}</td>
+            <td class="num"><span class="money neg">৳{{ line.fees|floatformat:2 }}</span></td>
+            <td class="num money">৳{{ line.net|floatformat:2 }}</td>
+            <td class="num money">৳{{ line.investor_amount|floatformat:2 }}</td>
+            <td class="num money">৳{{ line.own_profit|floatformat:2 }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include 'finance/partials/danger_zone.html' with title='Undo this statement' action=undo_url label='Undo statement' blocked=cannot_undo needs_reason=True confirm='Undo this statement? Its units go back into their tranches and the entry is reversed.' explain='Its units go back into the tranches they came from and the ledger entry is reversed — both stay in the history. Only the newest statement can be undone, because later weeks drew on the same tranches. You can import it again afterwards.' %}
+{% endblock %}

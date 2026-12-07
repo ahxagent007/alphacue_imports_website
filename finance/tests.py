@@ -949,14 +949,14 @@ class M2ViewTests(TestCase):
 
     def test_creating_an_expense_category_through_the_account_form(self):
         response = self.client.post('/manage/finance/accounts/new/', {
-            'code': '5195',
+            'code': '5250',
             'name': 'Courier Charges',
             'type': Account.TYPE_EXPENSE,
             'description': 'Delivery partner fees',
             'is_active': 'on',
         })
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(Account.objects.filter(code='5195').exists())
+        self.assertTrue(Account.objects.filter(code='5250').exists())
 
     def test_system_account_code_and_type_are_locked(self):
         """Renaming is allowed; repurposing a seeded account is not."""

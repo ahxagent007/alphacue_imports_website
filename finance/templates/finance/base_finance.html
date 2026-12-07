@@ -458,6 +458,11 @@
       <span class="icon">🔍</span> Audit Log
     </a>
 
+    <div class="sidebar-label">Marketplace</div>
+    <a href="{% url 'finance:choice_dashboard' %}" class="sidebar-link {% if 'choice' in url_name %}active{% endif %}">
+      <span class="icon">🛒</span> Daraz Choice
+    </a>
+
     <div class="sidebar-label">Capital</div>
     <a href="{% url 'finance:investor_list' %}" class="sidebar-link {% if 'investor' in url_name or url_name == 'profit_distribute' %}active{% endif %}">
       <span class="icon">🤝</span> Investors

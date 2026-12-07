@@ -247,6 +247,7 @@ class Transaction(models.Model):
     SOURCE_INVESTOR     = 'investor'
     SOURCE_DISTRIBUTION = 'distribution'
     SOURCE_LOAN         = 'loan'
+    SOURCE_CHOICE       = 'choice'
 
     #: Sources owned by a document elsewhere in the system. Reversing one of
     #: these from the generic ledger screen would leave the invoice, purchase or
@@ -254,7 +255,7 @@ class Transaction(models.Model):
     #: those must be undone from their own screen, which keeps both in step.
     MANAGED_SOURCES = {
         'invoice', 'payment', 'purchase', 'stock',
-        'investor', 'distribution', 'loan', 'affiliate',
+        'investor', 'distribution', 'loan', 'affiliate', 'choice',
     }
 
     #: Where to send someone who tried to reverse a managed entry by hand.
@@ -267,6 +268,7 @@ class Transaction(models.Model):
         'distribution': 'Record an opposite capital movement instead.',
         'loan':         'Record a correcting loan repayment instead.',
         'affiliate':    'Change the commission or withdrawal in the affiliate panel instead.',
+        'choice':       'Undo it from its Daraz Choice screen instead.',
     }
     SOURCE_AFFILIATE  = 'affiliate'
     SOURCE_OPENING    = 'opening'
@@ -1321,6 +1323,7 @@ class StockMovement(models.Model):
     REASON_DAMAGE    = 'damage'
     REASON_ADJUST    = 'adjustment'
     REASON_OPENING   = 'opening'
+    REASON_CONSIGN   = 'consignment'
 
     REASON_CHOICES = [
         (REASON_PURCHASE, 'Purchase received'),
@@ -1329,6 +1332,7 @@ class StockMovement(models.Model):
         (REASON_DAMAGE,   'Damaged / lost'),
         (REASON_ADJUST,   'Manual adjustment'),
         (REASON_OPENING,  'Opening stock'),
+        (REASON_CONSIGN,  'Sent to Daraz Choice'),
     ]
 
     #: Reasons that bring stock in.
@@ -1806,3 +1810,311 @@ class LoanPayment(models.Model):
     @property
     def total_amount(self):
         return self.principal_amount + self.interest_amount
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  M11 — DARAZ CHOICE CONSIGNMENT
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Goods go to Daraz Choice on credit. Daraz sells them and pays a weekly
+# statement. Each product's units are funded in ordered "tranches" — the first
+# 100 by investor A, the next 200 by investor B — and sales use the tranches up
+# first in, first out. Every sold unit's net is split between the investor who
+# funded it (their cost back plus their % of the profit) and AlphaCue.
+#
+# The statement export has one row per fee per sub-order, and each sub-order is
+# one unit. Storing each sub-order (ChoiceOrderLine) is what lets a later
+# refund find the tranche the original sale came from.
+
+class ChoiceProduct(models.Model):
+    """One Daraz Choice SKU, keyed by the SKU ID in the statement export."""
+
+    sku_id = models.CharField(max_length=40, unique=True,
+                              help_text="Daraz 'SKU ID' column, e.g. 2594403950.")
+    item_id = models.CharField(max_length=40, blank=True, default='')
+    seller_sku = models.CharField(max_length=120, blank=True, default='', db_index=True)
+    name = models.CharField(max_length=200, blank=True, default='')
+
+    variant = models.ForeignKey(
+        'store.ProductVariant', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_products',
+        help_text="The matching product in your own stock, if any. Needed to "
+                  "send units from your stock to Daraz.",
+    )
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Product'
+        verbose_name_plural = 'Daraz Choice Products'
+        ordering = ['seller_sku', 'sku_id']
+
+    def __str__(self):
+        return self.display_name
+
+    @property
+    def display_name(self):
+        return self.name or self.seller_sku or f'SKU {self.sku_id}'
+
+
+class ChoiceTranche(models.Model):
+    """
+    A block of one product's units, funded by one investor (or by AlphaCue
+    when `investor` is blank). Tranches are used up in `sequence` order.
+    """
+
+    SOURCE_AT_DARAZ   = 'at_daraz'
+    SOURCE_FROM_STOCK = 'from_stock'
+    SOURCE_CHOICES = [
+        (SOURCE_AT_DARAZ,   'Already at Daraz (entered by hand)'),
+        (SOURCE_FROM_STOCK, 'Sent from our own stock'),
+    ]
+
+    product = models.ForeignKey(ChoiceProduct, on_delete=models.PROTECT, related_name='tranches')
+    investor = models.ForeignKey(
+        Investor, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='choice_tranches',
+        help_text="Blank means AlphaCue's own units.",
+    )
+    sequence = models.PositiveIntegerField(help_text="FIFO order within the product.")
+    quantity = models.PositiveIntegerField()
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    profit_share_percent = models.DecimalField(
+        max_digits=6, decimal_places=3, default=Decimal('0.000'),
+        help_text="The investor's % of the profit on each unit sold.",
+    )
+    goods_source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default=SOURCE_AT_DARAZ)
+
+    qty_sold = models.IntegerField(default=0, help_text="Net of returns.")
+    qty_damaged = models.PositiveIntegerField(default=0)
+
+    start_date = models.DateField(default=today)
+    notes = models.CharField(max_length=255, blank=True, default='')
+
+    transaction = models.ForeignKey(
+        Transaction, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_tranches',
+    )
+    stock_movement = models.ForeignKey(
+        StockMovement, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_tranches',
+    )
+    created_by = models.ForeignKey(
+        'auth.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='finance_choice_tranches',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Tranche'
+        verbose_name_plural = 'Daraz Choice Tranches'
+        ordering = ['product', 'sequence']
+        unique_together = [['product', 'sequence']]
+
+    def __str__(self):
+        return f'{self.product} #{self.sequence} — {self.owner_name} ({self.quantity} pcs)'
+
+    @property
+    def owner_name(self):
+        return self.investor.name if self.investor_id else 'AlphaCue'
+
+    @property
+    def is_own(self):
+        return not self.investor_id
+
+    @property
+    def qty_remaining(self):
+        return self.quantity - self.qty_sold - self.qty_damaged
+
+    @property
+    def percent_used(self):
+        if not self.quantity:
+            return 0
+        return min(100, round((self.qty_sold + self.qty_damaged) * 100 / self.quantity))
+
+
+class ChoiceSettlement(models.Model):
+    """One weekly Daraz Choice statement, imported from its Excel export."""
+
+    DARAZ_IN_PROGRESS = 'in_progress'
+    DARAZ_SETTLED     = 'settled'
+    DARAZ_STATUS_CHOICES = [
+        (DARAZ_IN_PROGRESS, 'Settlement in progress'),
+        (DARAZ_SETTLED,     'Settled'),
+    ]
+
+    statement_no = models.CharField(max_length=60, unique=True)
+    period_start = models.DateField(db_index=True)
+    period_end = models.DateField()
+    daraz_status = models.CharField(max_length=12, choices=DARAZ_STATUS_CHOICES,
+                                    default=DARAZ_IN_PROGRESS)
+    source_filename = models.CharField(max_length=200, blank=True, default='')
+
+    gross_sales = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    fees_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'),
+                                     help_text="Signed as in the statement — normally negative.")
+    net_payout = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    units_sold = models.PositiveIntegerField(default=0)
+    units_returned = models.PositiveIntegerField(default=0)
+    units_untracked = models.PositiveIntegerField(
+        default=0, help_text="Sold with no tranche left to take them from.",
+    )
+
+    transaction = models.ForeignKey(
+        Transaction, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_settlements',
+    )
+    # Set when Daraz's money actually lands. Investor shares only become
+    # payable from statements that have been received.
+    received_date = models.DateField(null=True, blank=True)
+    received_into = models.ForeignKey(
+        Account, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='choice_settlements_received',
+    )
+    receipt_transaction = models.ForeignKey(
+        Transaction, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_settlement_receipts',
+    )
+
+    created_by = models.ForeignKey(
+        'auth.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='finance_choice_settlements',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Statement'
+        verbose_name_plural = 'Daraz Choice Statements'
+        ordering = ['-period_start', '-id']
+
+    def __str__(self):
+        return self.statement_no
+
+    @property
+    def is_received(self):
+        return self.received_date is not None
+
+
+class ChoiceOrderLine(models.Model):
+    """One sub-order on a statement — a unit sold, a unit refunded, or a fee."""
+
+    KIND_SALE   = 'sale'
+    KIND_RETURN = 'return'
+    KIND_FEE    = 'fee'
+    KIND_CHOICES = [
+        (KIND_SALE,   'Sale'),
+        (KIND_RETURN, 'Refund / return'),
+        (KIND_FEE,    'Fee only'),
+    ]
+
+    settlement = models.ForeignKey(ChoiceSettlement, on_delete=models.CASCADE, related_name='lines')
+    product = models.ForeignKey(ChoiceProduct, on_delete=models.PROTECT, related_name='order_lines')
+    tranche = models.ForeignKey(
+        ChoiceTranche, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='order_lines',
+    )
+    returned_sale = models.ForeignKey(
+        'self', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='returns',
+        help_text="On a refund: the sale it undoes, when that sale is on record.",
+    )
+
+    kind = models.CharField(max_length=6, choices=KIND_CHOICES, db_index=True)
+    master_order_no = models.CharField(max_length=40, blank=True, default='')
+    sub_order_no = models.CharField(max_length=40, db_index=True)
+
+    buyer_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    fees = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'),
+                               help_text="Every fee on this sub-order, signed as in the statement.")
+    net = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+
+    # The split. Negative on a refund.
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    investor_profit = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    investor_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'),
+        help_text="Cost back plus profit share — what the investor earns from this line.",
+    )
+    own_profit = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        verbose_name = 'Daraz Choice Order Line'
+        verbose_name_plural = 'Daraz Choice Order Lines'
+        ordering = ['settlement', 'id']
+        indexes = [
+            models.Index(fields=['product', 'kind']),
+            models.Index(fields=['tranche', 'kind']),
+        ]
+
+    def __str__(self):
+        return f'{self.sub_order_no} {self.get_kind_display()} ৳{self.net}'
+
+
+class ChoiceDamage(models.Model):
+    """Units lost or damaged at Daraz. The tranche's owner carries the cost."""
+
+    tranche = models.ForeignKey(ChoiceTranche, on_delete=models.PROTECT, related_name='damages')
+    date = models.DateField(default=today)
+    quantity = models.PositiveIntegerField()
+    note = models.CharField(max_length=255, blank=True, default='')
+    transaction = models.ForeignKey(
+        Transaction, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_damages',
+    )
+    created_by = models.ForeignKey(
+        'auth.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='finance_choice_damages',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Damage'
+        verbose_name_plural = 'Daraz Choice Damages'
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return f'{self.quantity} damaged from {self.tranche}'
+
+    @property
+    def cost(self):
+        """What the damaged units cost — the capital their owner loses."""
+        return self.tranche.unit_cost * self.quantity
+
+
+class ChoiceInvestorMovement(models.Model):
+    """Money between AlphaCue and an investor for Daraz Choice: funding in, payouts out."""
+
+    KIND_FUNDING = 'funding'
+    KIND_PAYOUT  = 'payout'
+    KIND_CHOICES = [
+        (KIND_FUNDING, 'Funding received'),
+        (KIND_PAYOUT,  'Payout'),
+    ]
+
+    investor = models.ForeignKey(Investor, on_delete=models.PROTECT, related_name='choice_movements')
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES, db_index=True)
+    date = models.DateField(default=today, db_index=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='choice_movements')
+    reference = models.CharField(max_length=100, blank=True, default='')
+    transaction = models.ForeignKey(
+        Transaction, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='choice_movements',
+    )
+    created_by = models.ForeignKey(
+        'auth.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='finance_choice_movements',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Investor Movement'
+        verbose_name_plural = 'Daraz Choice Investor Movements'
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} — {self.investor} ৳{self.amount:,.2f}'
+
+    @property
+    def is_reversed(self):
+        return bool(self.transaction_id and self.transaction.is_reversed)

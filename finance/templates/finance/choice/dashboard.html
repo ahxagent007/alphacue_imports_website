@@ -1,0 +1,148 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Daraz Choice{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Daraz Choice</h1>
+    <p>Goods at Daraz on credit, the weekly statements, and what each investor's units have earned.</p>
+  </div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <a href="{% url 'finance:choice_import' %}" class="btn btn-gold btn-lg">Import statements</a>
+  </div>
+</div>
+
+{% if not summary.accounts_ready %}
+  <div class="alert alert-warning">
+    The Daraz Choice accounts are not set up yet. Run <code>python manage.py seed_chart_of_accounts</code> before importing.
+  </div>
+{% endif %}
+{% if summary.untracked_units %}
+  <div class="alert alert-warning">
+    {{ summary.untracked_units }} unit(s) were sold with no tranche left to take them from, so they were booked as AlphaCue's at zero cost.
+    Products marked <span class="pill pill-bad">untracked</span> below need more tranches.
+  </div>
+{% endif %}
+
+<div class="stat-row">
+  <div class="stat-box gold">
+    <div class="stat-num">৳{{ summary.stock_value|floatformat:2 }}</div>
+    <div class="stat-lbl">Stock at Daraz</div>
+    <div class="stat-sub">{{ summary.stock_units }} unit(s) by our count</div>
+  </div>
+  <div class="stat-box info">
+    <div class="stat-num">৳{{ summary.owed_by_daraz|floatformat:2 }}</div>
+    <div class="stat-lbl">Daraz Owes Us</div>
+    <div class="stat-sub">Imported, not yet received</div>
+  </div>
+  <div class="stat-box warning">
+    <div class="stat-num">৳{{ summary.investor_due|floatformat:2 }}</div>
+    <div class="stat-lbl">Payable to Investors</div>
+    <div class="stat-sub">From statements Daraz has paid</div>
+  </div>
+  <div class="stat-box success">
+    <div class="stat-num">৳{{ summary.investor_pending|floatformat:2 }}</div>
+    <div class="stat-lbl">Investors — Pending</div>
+    <div class="stat-sub">Waiting on Daraz's payout</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">Weekly statements</span>
+    <a href="{% url 'finance:choice_import' %}" class="btn btn-ghost">+ Import</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Statement</th><th>Period</th><th class="num">Units</th><th class="num">Buyers paid</th><th class="num">Fees</th><th class="num">Payout</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for s in settlements %}
+          <tr>
+            <td class="code-ref"><a href="{% url 'finance:choice_settlement_detail' s.pk %}">{{ s.statement_no }}</a></td>
+            <td>{{ s.period_start|date:"d M" }} — {{ s.period_end|date:"d M Y" }}</td>
+            <td class="num">{{ s.units_sold }}{% if s.units_returned %} <span class="muted">−{{ s.units_returned }}</span>{% endif %}</td>
+            <td class="num money">৳{{ s.gross_sales|floatformat:2 }}</td>
+            <td class="num"><span class="money neg">৳{{ s.fees_total|floatformat:2 }}</span></td>
+            <td class="num money"><strong>৳{{ s.net_payout|floatformat:2 }}</strong></td>
+            <td>
+              {% if s.is_received %}<span class="pill pill-ok">Received {{ s.received_date|date:"d M" }}</span>
+              {% elif s.daraz_status == 'settled' %}<span class="pill pill-warn">Settled — record receipt</span>
+              {% else %}<span class="pill pill-muted">In progress</span>{% endif %}
+              {% if s.units_untracked %}<span class="pill pill-bad">{{ s.units_untracked }} untracked</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7"><div class="empty-state"><div class="icon">📄</div>
+            <p>No statements yet. Add each product's tranches, then import the weekly statement files.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">Investors</span>
+    <span class="muted" style="font-size:.78rem">Only statements Daraz has paid become payable</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Investor</th><th class="num">Units sold</th><th class="num">Units left</th><th class="num">Profit share</th><th class="num">Paid</th><th class="num">Due now</th><th class="num">Pending</th></tr></thead>
+      <tbody>
+        {% for s in investors %}
+          <tr>
+            <td><a href="{% url 'finance:choice_investor_detail' s.investor.pk %}"><strong>{{ s.investor.name }}</strong></a></td>
+            <td class="num">{{ s.units_sold }}</td>
+            <td class="num">{{ s.units_left }}</td>
+            <td class="num money">৳{{ s.profit|floatformat:2 }}</td>
+            <td class="num money">৳{{ s.paid|floatformat:2 }}</td>
+            <td class="num"><strong class="money {% if s.due > 0 %}pos{% endif %}">৳{{ s.due|floatformat:2 }}</strong></td>
+            <td class="num muted">৳{{ s.earned_pending|floatformat:2 }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7"><div class="empty-state"><div class="icon">🤝</div>
+            <p>No investor has funded a tranche yet. Add tranches from a product's page.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">Products</span>
+    <span class="muted" style="font-size:.78rem">"At Daraz" is our count — compare it with Supply Chain → Live Inventory</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Product</th><th>Selling from</th><th class="num">Funded</th><th class="num">Sold</th><th class="num">Damaged</th><th class="num">At Daraz</th></tr></thead>
+      <tbody>
+        {% for row in products %}
+          <tr>
+            <td>
+              <a href="{% url 'finance:choice_product_detail' row.product.pk %}"><strong>{{ row.product.display_name }}</strong></a>
+              <div class="muted" style="font-size:.72rem">SKU {{ row.product.sku_id }}</div>
+            </td>
+            <td>
+              {% if row.current %}
+                #{{ row.current.sequence }} {{ row.current.owner_name }}
+                <span class="muted">({{ row.current.qty_remaining }} left)</span>
+              {% elif row.quantity %}<span class="pill pill-warn">All tranches used</span>
+              {% else %}<span class="pill pill-bad">No tranches</span>{% endif %}
+              {% if row.untracked %}<span class="pill pill-bad">{{ row.untracked }} untracked</span>{% endif %}
+            </td>
+            <td class="num">{{ row.quantity }}</td>
+            <td class="num">{{ row.sold }}</td>
+            <td class="num">{% if row.damaged %}{{ row.damaged }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num"><strong>{{ row.remaining }}</strong></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><div class="empty-state"><div class="icon">📦</div>
+            <p>Products appear here the first time a statement mentions them. Import a statement to start —
+               if no tranches exist it will stop and list the products to set up.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

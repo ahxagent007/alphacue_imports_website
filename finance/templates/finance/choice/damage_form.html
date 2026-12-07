@@ -1,0 +1,27 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Damage — {{ product.display_name }}{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> /
+  <a href="{% url 'finance:choice_product_detail' product.pk %}">{{ product.display_name }}</a> / Damage</div>
+<div class="page-head"><div><h1>Record damage or loss</h1>
+  <p>Units Daraz reports as damaged, lost or QC-failed. The owner of the tranche carries the cost: an investor loses their capital in those units.</p></div></div>
+
+<div class="card"><div class="card-body">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="form-grid">
+      <div class="form-row">
+        {% include 'finance/partials/field.html' with field=form.quantity %}
+        {% include 'finance/partials/field.html' with field=form.date %}
+      </div>
+      {% include 'finance/partials/field.html' with field=form.tranche %}
+      {% include 'finance/partials/field.html' with field=form.note %}
+      <div class="form-actions">
+        <button type="submit" class="btn btn-gold btn-lg">Record</button>
+        <a href="{% url 'finance:choice_product_detail' product.pk %}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div></div>
+{% endblock %}

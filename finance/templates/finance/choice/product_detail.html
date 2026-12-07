@@ -1,0 +1,118 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}{{ product.display_name }} — Daraz Choice{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / {{ product.display_name }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ product.display_name }}</h1>
+    <p>SKU ID {{ product.sku_id }}{% if product.seller_sku %} · {{ product.seller_sku }}{% endif %}
+      {% if product.variant %} · our stock: {{ product.variant }}{% endif %}</p>
+  </div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <a href="{% url 'finance:choice_product_edit' product.pk %}" class="btn btn-ghost btn-lg">Edit</a>
+    <a href="{% url 'finance:choice_damage_create' product.pk %}" class="btn btn-ghost btn-lg">Record damage</a>
+    <a href="{% url 'finance:choice_tranche_create' product.pk %}" class="btn btn-gold btn-lg">+ Add tranche</a>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="stat-box gold"><div class="stat-num">{{ remaining }}</div><div class="stat-lbl">At Daraz (our count)</div>
+    <div class="stat-sub">Compare with Live Inventory</div></div>
+  <div class="stat-box info"><div class="stat-num">{{ tranches|length }}</div><div class="stat-lbl">Tranches</div></div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">Tranches — sold in this order</span>
+    <span class="muted" style="font-size:.78rem">Oldest first; the next starts when one runs out</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>#</th><th>Owner</th><th class="num">Units</th><th class="num">Cost</th><th class="num">Profit share</th><th class="num">Sold</th><th class="num">Damaged</th><th class="num">Left</th><th>Since</th><th></th></tr></thead>
+      <tbody>
+        {% for t in tranches %}
+          <tr>
+            <td><strong>{{ t.sequence }}</strong></td>
+            <td>{% if t.investor %}<a href="{% url 'finance:choice_investor_detail' t.investor.pk %}">{{ t.investor.name }}</a>{% else %}AlphaCue{% endif %}
+              <div class="muted" style="font-size:.72rem">{{ t.get_goods_source_display }}{% if t.notes %} · {{ t.notes }}{% endif %}</div></td>
+            <td class="num">{{ t.quantity }}</td>
+            <td class="num money">৳{{ t.unit_cost|floatformat:2 }}</td>
+            <td class="num">{% if t.investor %}{{ t.profit_share_percent|floatformat:"-3" }}%{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num">{{ t.qty_sold }}</td>
+            <td class="num">{% if t.qty_damaged %}{{ t.qty_damaged }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num">
+              <strong>{{ t.qty_remaining }}</strong>
+              {% if t.qty_remaining == 0 %}<span class="pill pill-muted">used up</span>{% endif %}
+            </td>
+            <td>{{ t.start_date|date:"d M Y" }}</td>
+            <td class="num">
+              {% if not t.cannot_remove %}
+                <form method="post" action="{% url 'finance:choice_tranche_remove' t.pk %}" style="display:flex;gap:.35rem;justify-content:flex-end"
+                      onsubmit="return confirm('Remove this tranche? Its stock entry will be reversed.');">
+                  {% csrf_token %}
+                  <input type="text" name="reason" placeholder="Reason" class="form-input" style="width:120px;font-size:.75rem;padding:.35rem .5rem">
+                  <button type="submit" class="btn btn-ghost" style="border-color:#EF4444;color:#991B1B">Remove</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="10"><div class="empty-state"><div class="icon">🧱</div>
+            <p>No tranches. Add one for each investor's block of units, in the order they should sell.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if damages %}
+<div class="card">
+  <div class="card-head"><span class="card-title">Damaged or lost</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Tranche</th><th class="num">Units</th><th>Note</th><th></th></tr></thead>
+      <tbody>
+        {% for d in damages %}
+          <tr>
+            <td>{{ d.date|date:"d M Y" }}</td>
+            <td>#{{ d.tranche.sequence }} {{ d.tranche.owner_name }}</td>
+            <td class="num">{{ d.quantity }}</td>
+            <td>{{ d.note }}</td>
+            <td class="num">
+              <form method="post" action="{% url 'finance:choice_damage_undo' d.pk %}" onsubmit="return confirm('Take this damage back?');">
+                {% csrf_token %}<button type="submit" class="btn btn-ghost">Undo</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Recent sub-orders</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Statement</th><th>Sub-order</th><th>Kind</th><th>Tranche</th><th class="num">Net</th><th class="num">Investor gets</th><th class="num">AlphaCue</th></tr></thead>
+      <tbody>
+        {% for line in recent %}
+          <tr>
+            <td class="code-ref"><a href="{% url 'finance:choice_settlement_detail' line.settlement.pk %}">{{ line.settlement.statement_no }}</a></td>
+            <td class="code-ref">{{ line.sub_order_no }}</td>
+            <td>{{ line.get_kind_display }}</td>
+            <td>{% if line.tranche %}#{{ line.tranche.sequence }} {{ line.tranche.owner_name }}{% elif line.kind == 'sale' %}<span class="pill pill-bad">untracked</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num money">৳{{ line.net|floatformat:2 }}</td>
+            <td class="num money">৳{{ line.investor_amount|floatformat:2 }}</td>
+            <td class="num money">৳{{ line.own_profit|floatformat:2 }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7"><div class="empty-state"><p>No sales imported yet.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

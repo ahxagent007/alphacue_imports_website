@@ -2070,8 +2070,15 @@ def stock_valuation():
         'rows': sorted(rows.values(), key=lambda row: -row['value']),
         'total_value': total_value,
         'total_units': total_units,
-        'ledger_value': type_balance([Account.TYPE_INVENTORY]),
+        # Only the shelf account: goods at Daraz Choice (1310) are valued by
+        # their tranches, not by batches, and would show as a false mismatch.
+        'ledger_value': _shelf_stock_value(),
     }
+
+
+def _shelf_stock_value():
+    account = Account.objects.filter(code=INVENTORY_CODE).first()
+    return account.balance() if account else ZERO
 
 
 def oversold_variants():
@@ -2444,6 +2451,11 @@ def reverse_stock_movement(movement, *, reason='', created_by=None):
     """Take back a stock adjustment, write-off or opening-stock entry."""
     from .models import StockBatch, StockMovement
 
+    if movement.reason == StockMovement.REASON_CONSIGN:
+        raise LedgerError(
+            "Those units went to Daraz Choice. Remove the tranche from its "
+            "Daraz Choice product page instead."
+        )
     if movement.reason not in UNDOABLE_STOCK_REASONS:
         raise LedgerError(
             f"{movement.get_reason_display()} came from a sale or a purchase. "
