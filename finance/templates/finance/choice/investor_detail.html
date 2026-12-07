@@ -21,6 +21,7 @@
   <div class="no-print" style="display:flex;gap:.5rem;flex-wrap:wrap">
     <button onclick="window.print()" class="btn btn-ghost btn-lg">Print</button>
     <a href="{% url 'finance:investor_detail' investor.pk %}" class="btn btn-ghost btn-lg">Investor profile</a>
+    <a href="{% url 'finance:choice_shipment_create' %}?investor={{ investor.pk }}" class="btn btn-gold btn-lg">Send units for {{ investor.name }}</a>
   </div>
 </div>
 

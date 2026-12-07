@@ -27,6 +27,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .choice import (
+    create_product, send_shipment, undo_shipment,
     add_tranche, import_statements, investor_payable_account, investor_summaries,
     investor_summary, parse_statement, receive_settlement, record_damage,
     record_investor_funding, record_investor_payout, remove_tranche,
@@ -34,7 +35,7 @@ from .choice import (
 )
 from .exceptions import LedgerError
 from .models import (
-    Account, ChoiceOrderLine, ChoiceProduct, ChoiceSettlement, ChoiceTranche,
+    Account, ChoiceOrderLine, ChoiceProduct, ChoiceSettlement, ChoiceShipment, ChoiceTranche,
     Investor, StockMovement, Transaction,
 )
 from .services import (
@@ -452,6 +453,72 @@ class FromStockTests(ChoiceTestCase):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+#  Shipments — recording who funded what when goods go to Daraz
+# ══════════════════════════════════════════════════════════════════════════════
+
+class ShipmentTests(ChoiceTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.lamp = create_product(sku_id='333', seller_sku='Lamp')
+
+    def lines(self):
+        return [
+            {'product': self.product, 'investor': self.alice, 'quantity': 100,
+             'unit_cost': D('60'), 'profit_share_percent': D('50')},
+            {'product': self.product, 'investor': self.bob, 'quantity': 200,
+             'unit_cost': D('58'), 'profit_share_percent': D('40')},
+            {'product': self.lamp, 'investor': None, 'quantity': 20, 'unit_cost': D('300')},
+        ]
+
+    def test_one_shipment_creates_a_tranche_per_line_in_order(self):
+        shipment = send_shipment(lines=self.lines(), reference='IB-7781', date=date(2026, 12, 1))
+        tranches = list(self.product.tranches.order_by('sequence'))
+        self.assertEqual([(t.investor, t.quantity) for t in tranches],
+                         [(self.alice, 100), (self.bob, 200)])
+        self.assertTrue(all(t.shipment == shipment for t in tranches))
+        self.assertEqual(self.lamp.tranches.get().owner_name, 'AlphaCue')
+        self.assertEqual(investor_payable_account(self.alice).balance(), D('6000.00'))
+
+    def test_a_later_shipment_sells_after_the_earlier_one(self):
+        send_shipment(lines=self.lines()[:1])
+        send_shipment(lines=[{'product': self.product, 'investor': self.bob, 'quantity': 5,
+                              'unit_cost': D('58'), 'profit_share_percent': D('40')}])
+        self.assertEqual(self.product.tranches.order_by('sequence').last().investor, self.bob)
+
+    def test_one_bad_line_refuses_the_whole_shipment(self):
+        lines = self.lines()
+        lines[2]['goods_source'] = ChoiceTranche.SOURCE_FROM_STOCK  # lamp is not linked to stock
+        with self.assertRaisesMessage(LedgerError, 'Line 3'):
+            send_shipment(lines=lines)
+        self.assertFalse(ChoiceShipment.objects.exists())
+        self.assertFalse(ChoiceTranche.objects.exists())
+
+    def test_undo_removes_every_line_and_reverses_the_entries(self):
+        shipment = send_shipment(lines=self.lines())
+        undo_shipment(shipment)
+        self.assertFalse(ChoiceTranche.objects.exists())
+        self.assertEqual(Account.objects.get(code='1310').balance(), D('0.00'))
+        self.assertEqual(investor_payable_account(self.alice).balance(), D('0.00'))
+
+    def test_undo_is_refused_once_something_has_sold(self):
+        shipment = send_shipment(lines=self.lines())
+        self.run_import(self.week(1, [sale('111', 'S1')]))
+        with self.assertRaisesMessage(LedgerError, 'have been sold'):
+            undo_shipment(shipment)
+
+    def test_duplicate_sku_is_refused(self):
+        with self.assertRaisesMessage(LedgerError, 'already exists'):
+            create_product(sku_id='333')
+
+    def test_hand_made_product_is_matched_by_the_statement(self):
+        send_shipment(lines=self.lines())
+        self.run_import(self.week(1, [sale('333', 'L1', price=409, service=-59.01, channel=-12.08)]))
+        self.assertEqual(ChoiceProduct.objects.filter(sku_id='333').count(), 1)
+        self.assertEqual(ChoiceOrderLine.objects.get(sub_order_no='L1').product, self.lamp)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 #  Screens
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -506,6 +573,42 @@ class ChoiceViewTests(ChoiceTestCase):
             'investor': self.bob.pk, 'quantity': 200, 'goods_source': 'at_daraz',
             'unit_cost': '58', 'profit_share_percent': '40', 'start_date': '2026-11-01'})
         self.assertEqual(self.product.tranches.get(sequence=2).investor, self.bob)
+
+    def test_send_to_daraz_through_the_screen(self):
+        url = reverse('finance:choice_shipment_create')
+        data = {
+            'date': '2026-12-01', 'reference': 'IB-1', 'notes': '',
+            'lines-TOTAL_FORMS': '3', 'lines-INITIAL_FORMS': '0',
+            'lines-MIN_NUM_FORMS': '0', 'lines-MAX_NUM_FORMS': '60',
+            'lines-0-product': self.product.pk, 'lines-0-investor': self.bob.pk,
+            'lines-0-quantity': '200', 'lines-0-unit_cost': '58',
+            'lines-0-profit_share_percent': '40', 'lines-0-goods_source': 'at_daraz',
+            # Untouched rows: only the defaults the form rendered.
+            'lines-1-profit_share_percent': '50', 'lines-1-goods_source': 'at_daraz',
+            'lines-2-profit_share_percent': '50', 'lines-2-goods_source': 'at_daraz',
+        }
+        response = self.client.post(url, data)
+        shipment = ChoiceShipment.objects.get()
+        self.assertRedirects(response, reverse('finance:choice_shipment_detail', args=[shipment.pk]))
+        self.assertEqual(shipment.tranches.get().investor, self.bob)
+        for page in [reverse('finance:choice_shipment_list'),
+                     reverse('finance:choice_shipment_detail', args=[shipment.pk]),
+                     url + f'?investor={self.alice.pk}',
+                     reverse('finance:choice_product_create'),
+                     reverse('finance:investor_detail', args=[self.alice.pk])]:
+            self.assertEqual(self.client.get(page).status_code, 200, page)
+
+    def test_empty_shipment_is_refused(self):
+        response = self.client.post(reverse('finance:choice_shipment_create'), {
+            'date': '2026-12-01', 'lines-TOTAL_FORMS': '1', 'lines-INITIAL_FORMS': '0',
+            'lines-MIN_NUM_FORMS': '0', 'lines-MAX_NUM_FORMS': '60',
+            'lines-0-profit_share_percent': '50', 'lines-0-goods_source': 'at_daraz'})
+        self.assertContains(response, 'Add at least one product line')
+        self.assertFalse(ChoiceShipment.objects.exists())
+
+    def test_add_product_through_the_screen(self):
+        self.client.post(reverse('finance:choice_product_create'), {'sku_id': '777', 'name': 'Night lamp'})
+        self.assertTrue(ChoiceProduct.objects.filter(sku_id='777', name='Night lamp').exists())
 
     def test_staff_only(self):
         self.client.logout()

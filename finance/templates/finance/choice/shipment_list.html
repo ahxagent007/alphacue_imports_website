@@ -1,0 +1,41 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Daraz Choice shipments{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / Shipments</div>
+<div class="page-head">
+  <div>
+    <h1>Shipments to Daraz</h1>
+    <p>Every delivery to Daraz Choice, and who funded what was in it.</p>
+  </div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <a href="{% url 'finance:choice_product_create' %}" class="btn btn-ghost btn-lg">+ Product</a>
+    <a href="{% url 'finance:choice_shipment_create' %}" class="btn btn-gold btn-lg">Send to Daraz</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Reference</th><th class="num">Lines</th><th class="num">Pieces</th><th class="num">Sold so far</th><th>Notes</th></tr></thead>
+      <tbody>
+        {% for s in shipments %}
+          <tr>
+            <td>{{ s.date|date:"d M Y" }}</td>
+            <td><a href="{% url 'finance:choice_shipment_detail' s.pk %}"><strong>{{ s.label }}</strong></a></td>
+            <td class="num">{{ s.lines }}</td>
+            <td class="num">{{ s.pieces|default:0 }}</td>
+            <td class="num">{{ s.sold|default:0 }}</td>
+            <td class="muted">{{ s.notes }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><div class="empty-state"><div class="icon">🚚</div>
+            <p>No shipments recorded yet. Each time goods go to Daraz, record them here with who funded them.</p>
+            <p style="margin-top:.6rem"><a href="{% url 'finance:choice_shipment_create' %}" class="btn btn-gold">Send to Daraz</a></p>
+          </div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

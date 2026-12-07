@@ -35,7 +35,7 @@
           <tr>
             <td><strong>{{ t.sequence }}</strong></td>
             <td>{% if t.investor %}<a href="{% url 'finance:choice_investor_detail' t.investor.pk %}">{{ t.investor.name }}</a>{% else %}AlphaCue{% endif %}
-              <div class="muted" style="font-size:.72rem">{{ t.get_goods_source_display }}{% if t.notes %} · {{ t.notes }}{% endif %}</div></td>
+              <div class="muted" style="font-size:.72rem">{{ t.get_goods_source_display }}{% if t.shipment %} · <a href="{% url 'finance:choice_shipment_detail' t.shipment.pk %}">{{ t.shipment.label }}</a>{% elif t.notes %} · {{ t.notes }}{% endif %}</div></td>
             <td class="num">{{ t.quantity }}</td>
             <td class="num money">৳{{ t.unit_cost|floatformat:2 }}</td>
             <td class="num">{% if t.investor %}{{ t.profit_share_percent|floatformat:"-3" }}%{% else %}<span class="muted">—</span>{% endif %}</td>

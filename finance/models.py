@@ -1857,6 +1857,40 @@ class ChoiceProduct(models.Model):
         return self.name or self.seller_sku or f'SKU {self.sku_id}'
 
 
+class ChoiceShipment(models.Model):
+    """
+    One batch of goods sent to Daraz Choice — normally one Daraz inbound order.
+
+    Each line becomes a tranche: which product, how many pieces, and which
+    investor funded them. Grouping them here is what lets the owner record a
+    whole delivery in one go and see later who funded what was in it.
+    """
+
+    reference = models.CharField(
+        max_length=60, blank=True, default='', db_index=True,
+        help_text="Daraz inbound order number, or any reference you use.",
+    )
+    date = models.DateField(default=today, db_index=True)
+    notes = models.CharField(max_length=255, blank=True, default='')
+    created_by = models.ForeignKey(
+        'auth.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='finance_choice_shipments',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Daraz Choice Shipment'
+        verbose_name_plural = 'Daraz Choice Shipments'
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self):
+        return self.reference or f'Shipment {self.date:%d %b %Y}'
+
+
 class ChoiceTranche(models.Model):
     """
     A block of one product's units, funded by one investor (or by AlphaCue
@@ -1884,6 +1918,11 @@ class ChoiceTranche(models.Model):
         help_text="The investor's % of the profit on each unit sold.",
     )
     goods_source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default=SOURCE_AT_DARAZ)
+    shipment = models.ForeignKey(
+        ChoiceShipment, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='tranches',
+        help_text="The delivery these units went to Daraz in, if recorded as one.",
+    )
 
     qty_sold = models.IntegerField(default=0, help_text="Net of returns.")
     qty_damaged = models.PositiveIntegerField(default=0)

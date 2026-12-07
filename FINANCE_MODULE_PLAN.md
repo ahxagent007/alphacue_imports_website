@@ -485,6 +485,16 @@ investor B, …), used up **first in, first out**.
 of the profit** (profit = Daraz net − cost); AlphaCue keeps the rest. **Damaged or
 lost units are carried by the investor** who funded them.
 
+**Sending goods — declaring who funded them**
+- *Daraz Choice → Send to Daraz* records one delivery (normally one Daraz inbound
+  order). Each line: product, funded by (investor or AlphaCue), pieces, cost per
+  piece, investor's profit %, and whether the goods come off our own shelf or
+  are already at Daraz. Each line becomes a tranche at the back of that product's
+  queue. A whole shipment can be undone while nothing in it has sold.
+- *+ Product* adds a product by its Daraz SKU ID before any statement mentions it.
+- Each investor's Daraz Choice page has *Send units for <name>*, which opens the
+  same form with that investor already chosen on every line.
+
 **Weekly flow**
 1. Finance → My Statement → Download each week's `.xlsx` (one row per fee per
    sub-order; each sub-order is one unit).

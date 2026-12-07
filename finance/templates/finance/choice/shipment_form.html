@@ -1,0 +1,105 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Send to Daraz Choice{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> /
+  <a href="{% url 'finance:choice_shipment_list' %}">Shipments</a> / Send to Daraz</div>
+<div class="page-head">
+  <div>
+    <h1>Send to Daraz{% if investor %} — {{ investor.name }}{% endif %}</h1>
+    <p>Record a delivery to Daraz Choice and who funded each product in it. Each line goes to the back of that product's queue: it sells after every unit sent before it.</p>
+  </div>
+</div>
+
+{% if not has_products %}
+  <div class="alert alert-warning">
+    No Daraz Choice products yet. <a href="{% url 'finance:choice_product_create' %}?next=shipment"><strong>Add a product</strong></a> first,
+    or import a statement and its products are added for you.
+  </div>
+{% endif %}
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% if formset.non_form_errors %}<div class="alert alert-danger">{{ formset.non_form_errors }}</div>{% endif %}
+
+  <div class="card"><div class="card-body">
+    <div class="form-grid" style="max-width:none">
+      <div class="form-row" style="grid-template-columns:1fr 1fr 2fr">
+        {% include 'finance/partials/field.html' with field=form.date %}
+        {% include 'finance/partials/field.html' with field=form.reference %}
+        {% include 'finance/partials/field.html' with field=form.notes %}
+      </div>
+    </div>
+  </div></div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">What went, and whose money</span>
+      <span class="muted" style="font-size:.78rem">
+        Product not listed? <a href="{% url 'finance:choice_product_create' %}?next=shipment">Add a product</a>
+      </span>
+    </div>
+    <div class="table-wrap" data-formset-prefix="{{ formset.prefix }}">
+      {{ formset.management_form }}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th style="min-width:230px">Product</th>
+            <th style="min-width:170px">Funded by</th>
+            <th style="width:100px">Pieces</th>
+            <th style="width:120px">Cost / pc ৳</th>
+            <th style="width:110px">Investor %</th>
+            <th style="min-width:190px">Goods</th>
+            <th style="width:70px">Clear</th>
+          </tr>
+        </thead>
+        <tbody data-formset-body>
+          {% for line in formset %}
+            <tr>
+              <td>{{ line.product }}{% for e in line.product.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                {% for e in line.non_field_errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td>{{ line.investor }}{% for e in line.investor.errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td>{{ line.quantity }}{% for e in line.quantity.errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td>{{ line.unit_cost }}{% for e in line.unit_cost.errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td>{{ line.profit_share_percent }}{% for e in line.profit_share_percent.errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td>{{ line.goods_source }}{% for e in line.goods_source.errors %}<div class="form-error">{{ e }}</div>{% endfor %}</td>
+              <td style="text-align:center"><button type="button" data-clear-row class="btn btn-ghost" style="padding:.3rem .6rem" title="Clear this row">&times;</button></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <template data-formset-template>
+        <tr>
+          <td>{{ formset.empty_form.product }}</td>
+          <td>{{ formset.empty_form.investor }}</td>
+          <td>{{ formset.empty_form.quantity }}</td>
+          <td>{{ formset.empty_form.unit_cost }}</td>
+          <td>{{ formset.empty_form.profit_share_percent }}</td>
+          <td>{{ formset.empty_form.goods_source }}</td>
+          <td style="text-align:center"><button type="button" data-clear-row class="btn btn-ghost" style="padding:.3rem .6rem" title="Clear this row">&times;</button></td>
+        </tr>
+      </template>
+
+      <div style="padding:.9rem 1.25rem;border-top:1px solid #F0EDE8">
+        <button type="button" data-add-row class="btn btn-ghost">+ Add another line</button>
+      </div>
+    </div>
+    <div class="card-body muted" style="font-size:.8rem;line-height:1.7">
+      <p><strong>Funded by</strong> — the investor whose money paid for these pieces, or AlphaCue. One product can have several lines, e.g. 100 pcs Investor A and 200 pcs Investor B: they sell in the order listed.</p>
+      <p><strong>Investor %</strong> — their share of the profit on each piece. They also get the cost back. Ignored for AlphaCue lines.</p>
+      <p><strong>Goods</strong> — <em>Sent from our own stock</em> takes the pieces off your shelf at their real cost (the product must be linked to your stock; cost is filled in for you).
+        <em>Already at Daraz</em> is for goods not in your own stock records — enter the cost.</p>
+    </div>
+  </div>
+
+  <div class="form-actions" style="margin-bottom:2rem">
+    <button type="submit" class="btn btn-gold btn-lg">Record shipment</button>
+    <a href="{% url 'finance:choice_shipment_list' %}" class="btn btn-ghost btn-lg">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+{% include 'finance/partials/formset_add_row.html' %}
+{% endblock %}

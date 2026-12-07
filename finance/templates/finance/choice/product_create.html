@@ -1,0 +1,31 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}Add Daraz Choice product{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> / Add product</div>
+<div class="page-head">
+  <div>
+    <h1>Add product</h1>
+    <p>Set up a Daraz Choice product before its first statement, so its units can be recorded the day they are sent.</p>
+  </div>
+</div>
+
+<div class="card"><div class="card-body">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="form-grid">
+      {% include 'finance/partials/field.html' with field=form.sku_id %}
+      <div class="form-row">
+        {% include 'finance/partials/field.html' with field=form.seller_sku %}
+        {% include 'finance/partials/field.html' with field=form.item_id %}
+      </div>
+      {% include 'finance/partials/field.html' with field=form.name %}
+      {% include 'finance/partials/field.html' with field=form.variant %}
+      <div class="form-actions">
+        <button type="submit" class="btn btn-gold btn-lg">Add product</button>
+        <a href="{% url 'finance:choice_dashboard' %}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div></div>
+{% endblock %}

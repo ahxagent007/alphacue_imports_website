@@ -1,0 +1,50 @@
+{% extends 'finance/base_finance.html' %}
+{% block title %}{{ shipment.label }}{% endblock %}
+
+{% block content %}
+<div class="crumb"><a href="{% url 'finance:choice_dashboard' %}">Daraz Choice</a> /
+  <a href="{% url 'finance:choice_shipment_list' %}">Shipments</a> / {{ shipment.label }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ shipment.label }}</h1>
+    <p>Sent {{ shipment.date|date:"d M Y" }}{% if shipment.notes %} · {{ shipment.notes }}{% endif %}</p>
+  </div>
+  <a href="{% url 'finance:choice_shipment_create' %}" class="btn btn-gold btn-lg">Send another</a>
+</div>
+
+<div class="stat-row">
+  {% for owner, row in by_owner.items %}
+    <div class="stat-box {% if owner == 'AlphaCue' %}info{% else %}gold{% endif %}">
+      <div class="stat-num">{{ row.pieces }} pcs</div>
+      <div class="stat-lbl">{{ owner }}</div>
+      <div class="stat-sub">৳{{ row.value|floatformat:2 }} at cost</div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Lines</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Product</th><th>Funded by</th><th>Queue #</th><th class="num">Pieces</th><th class="num">Cost / pc</th><th class="num">Investor %</th><th class="num">Sold</th><th class="num">Left</th><th>Goods</th></tr></thead>
+      <tbody>
+        {% for t in tranches %}
+          <tr>
+            <td><a href="{% url 'finance:choice_product_detail' t.product.pk %}">{{ t.product.display_name }}</a></td>
+            <td>{% if t.investor %}<a href="{% url 'finance:choice_investor_detail' t.investor.pk %}">{{ t.investor.name }}</a>{% else %}AlphaCue{% endif %}</td>
+            <td>#{{ t.sequence }}</td>
+            <td class="num">{{ t.quantity }}</td>
+            <td class="num money">৳{{ t.unit_cost|floatformat:2 }}</td>
+            <td class="num">{% if t.investor %}{{ t.profit_share_percent|floatformat:"-3" }}%{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="num">{{ t.qty_sold }}</td>
+            <td class="num"><strong>{{ t.qty_remaining }}</strong></td>
+            <td class="muted">{{ t.get_goods_source_display }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include 'finance/partials/danger_zone.html' with title='Undo this shipment' action=undo_url label='Undo shipment' blocked=cannot_undo needs_reason=True confirm='Undo this shipment? Every line in it is removed and its entries reversed.' explain='Every line is removed and its ledger entries reversed; units sent from your own stock go back on the shelf. Only possible while nothing in it has sold or been marked damaged. To fix one line instead, remove that tranche from its product page.' %}
+{% endblock %}

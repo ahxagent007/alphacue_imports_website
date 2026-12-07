@@ -78,7 +78,7 @@ class TrancheForm(forms.Form):
     quantity = forms.IntegerField(min_value=1, widget=forms.NumberInput(attrs={**NUMBER_INPUT, 'step': '1', 'min': '1'}))
     goods_source = forms.ChoiceField(
         choices=ChoiceTranche.SOURCE_CHOICES, widget=forms.Select(attrs=SELECT),
-        label='Where the goods are',
+        initial=ChoiceTranche.SOURCE_AT_DARAZ, label='Where the goods are',
     )
     unit_cost = forms.DecimalField(
         max_digits=12, decimal_places=2, required=False,
@@ -161,3 +161,89 @@ class InvestorMoneyForm(forms.Form):
         if amount <= ZERO:
             raise forms.ValidationError('Enter a positive amount.')
         return amount
+
+
+class ProductChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return f'{obj.display_name} (SKU {obj.sku_id})'
+
+
+class ChoiceProductCreateForm(forms.Form):
+    sku_id = forms.CharField(
+        max_length=40, label='Daraz SKU ID', widget=forms.TextInput(attrs=TEXT_INPUT),
+        help_text='The number Daraz uses — Supply Chain → Manage Fulfillment SKU, '
+                  'or the "SKU ID" column in a statement. Statements find the product by it.',
+    )
+    seller_sku = forms.CharField(max_length=120, required=False, label='Seller SKU',
+                                 widget=forms.TextInput(attrs=TEXT_INPUT))
+    name = forms.CharField(max_length=200, required=False, widget=forms.TextInput(attrs=TEXT_INPUT),
+                           help_text='How it should read on these screens.')
+    item_id = forms.CharField(max_length=40, required=False, label='Daraz Item / Product ID',
+                              widget=forms.TextInput(attrs=TEXT_INPUT))
+    variant = forms.ModelChoiceField(
+        queryset=None, required=False, widget=forms.Select(attrs=SELECT),
+        label='Product in our stock',
+        help_text='Needed only to send units from your own stock.',
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from store.models import ProductVariant
+        self.fields['variant'].queryset = ProductVariant.objects.select_related('product').order_by('product__name')
+
+    def clean_sku_id(self):
+        sku_id = self.cleaned_data['sku_id'].strip()
+        if ChoiceProduct.objects.filter(sku_id=sku_id).exists():
+            raise forms.ValidationError('A product with this SKU ID already exists.')
+        return sku_id
+
+
+class ShipmentForm(forms.Form):
+    date = forms.DateField(widget=forms.DateInput(attrs=DATE_INPUT), initial=timezone.now().date,
+                           label='Date sent')
+    reference = forms.CharField(
+        max_length=60, required=False, label='Daraz inbound order no.',
+        widget=forms.TextInput(attrs=TEXT_INPUT),
+        help_text='From Supply Chain → Manage Inbound Order. Optional.',
+    )
+    notes = forms.CharField(max_length=255, required=False, widget=forms.TextInput(attrs=TEXT_INPUT))
+
+
+class ShipmentLineForm(TrancheForm):
+    """One product line of a shipment: which product, how many, whose money."""
+
+    product = ProductChoiceField(queryset=ChoiceProduct.objects.none(), widget=forms.Select(attrs=SELECT))
+
+    def __init__(self, *args, default_investor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Set as the field's default, not as row data, so an untouched row still
+        # counts as empty and is skipped.
+        if default_investor is not None:
+            self.fields['investor'].initial = default_investor.pk
+        # Dates and notes come from the shipment, not the line.
+        del self.fields['start_date']
+        del self.fields['notes']
+        self.fields['product'].queryset = ChoiceProduct.objects.filter(is_active=True).order_by('seller_sku', 'sku_id')
+        self.fields['quantity'].widget.attrs['placeholder'] = 'pcs'
+        self.fields['unit_cost'].help_text = ''
+        self.fields['unit_cost'].widget.attrs['placeholder'] = '৳'
+        self.fields['profit_share_percent'].widget.attrs['placeholder'] = '%'
+
+
+class BaseShipmentLineFormSet(forms.BaseFormSet):
+    def clean(self):
+        if any(self.errors):
+            return
+        if not any(form.cleaned_data for form in self.forms
+                   if form.has_changed() and not form.cleaned_data.get('DELETE')):
+            raise forms.ValidationError('Add at least one product line.')
+
+    @property
+    def lines(self):
+        return [form.cleaned_data for form in self.forms
+                if form.has_changed() and form.cleaned_data]
+
+
+ShipmentLineFormSet = forms.formset_factory(
+    ShipmentLineForm, formset=BaseShipmentLineFormSet, extra=4, max_num=60,
+)

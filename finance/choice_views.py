@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from .choice import (
+    create_product, send_shipment, undo_shipment, why_shipment_cannot_be_undone,
     add_tranche, import_statements, investor_summaries, investor_summary,
     overview, product_rows, receive_settlement, record_damage,
     record_investor_funding, record_investor_payout, remove_tranche,
@@ -19,6 +20,7 @@ from .choice import (
     why_tranche_cannot_be_removed,
 )
 from .choice_forms import (
+    ChoiceProductCreateForm, ShipmentForm, ShipmentLineFormSet,
     ChoiceProductForm, DamageForm, InvestorMoneyForm, ReceiveForm,
     StatementImportForm, TrancheForm,
 )
@@ -26,7 +28,7 @@ from .decorators import finance_staff_required
 from .exceptions import LedgerError
 from .models import (
     ChoiceDamage, ChoiceInvestorMovement, ChoiceOrderLine, ChoiceProduct,
-    ChoiceSettlement, ChoiceTranche, Investor,
+    ChoiceSettlement, ChoiceShipment, ChoiceTranche, Investor,
 )
 
 
@@ -42,6 +44,8 @@ def choice_dashboard(request):
         'summary': overview(),
         'products': product_rows(),
         'settlements': ChoiceSettlement.objects.select_related('received_into')[:12],
+        'shipments': ChoiceShipment.objects.annotate(
+            lines=Count('tranches'), pieces=Sum('tranches__quantity'))[:8],
         'investors': investor_summaries(investors),
     })
 
@@ -156,7 +160,7 @@ def choice_settlement_undo(request, pk):
 def choice_product_detail(request, pk):
     """GET /manage/finance/choice/products/<pk>/"""
     product = get_object_or_404(ChoiceProduct.objects.select_related('variant__product'), pk=pk)
-    tranches = list(product.tranches.select_related('investor', 'transaction'))
+    tranches = list(product.tranches.select_related('investor', 'transaction', 'shipment'))
     for t in tranches:
         t.cannot_remove = why_tranche_cannot_be_removed(t)
     recent = (product.order_lines.select_related('settlement', 'tranche__investor')
@@ -319,3 +323,100 @@ def choice_investor_money_undo(request, pk):
         else:
             messages.success(request, 'Undone. The opposite entry has been posted and both stay in the history.')
     return redirect('finance:choice_investor_detail', pk=movement.investor_id)
+
+
+# ── Sending goods to Daraz ────────────────────────────────────────────────────
+
+@finance_staff_required
+def choice_product_create(request):
+    """GET/POST /manage/finance/choice/products/new/"""
+    form = ChoiceProductCreateForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        data = form.cleaned_data
+        try:
+            product = create_product(**data)
+        except LedgerError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, f'{product.display_name} added. Record its units with "Send to Daraz".')
+            next_url = request.GET.get('next', '')
+            if next_url == 'shipment':
+                return redirect('finance:choice_shipment_create')
+            return redirect('finance:choice_product_detail', pk=product.pk)
+    return render(request, 'finance/choice/product_create.html', {'form': form})
+
+
+@finance_staff_required
+def choice_shipment_create(request):
+    """GET/POST /manage/finance/choice/shipments/new/[?investor=<pk>]"""
+    investor = None
+    investor_pk = request.GET.get('investor', '')
+    if investor_pk.isdigit():
+        investor = Investor.objects.filter(pk=investor_pk).first()
+
+    form = ShipmentForm(request.POST or None)
+    formset = ShipmentLineFormSet(request.POST or None, prefix='lines',
+                                  form_kwargs={'default_investor': investor})
+
+    if request.method == 'POST' and form.is_valid() and formset.is_valid():
+        data = form.cleaned_data
+        try:
+            shipment = send_shipment(lines=formset.lines, date=data['date'],
+                                     reference=data['reference'], notes=data['notes'],
+                                     created_by=request.user)
+        except LedgerError as exc:
+            messages.error(request, str(exc))
+        else:
+            pieces = sum(t.quantity for t in shipment.tranches.all())
+            messages.success(request, f'{shipment.label} recorded: {pieces} pcs across '
+                                      f'{shipment.tranches.count()} line(s).')
+            return redirect('finance:choice_shipment_detail', pk=shipment.pk)
+
+    return render(request, 'finance/choice/shipment_form.html', {
+        'form': form, 'formset': formset, 'investor': investor,
+        'has_products': ChoiceProduct.objects.filter(is_active=True).exists(),
+    })
+
+
+@finance_staff_required
+def choice_shipment_list(request):
+    """GET /manage/finance/choice/shipments/"""
+    shipments = ChoiceShipment.objects.annotate(
+        lines=Count('tranches'), pieces=Sum('tranches__quantity'),
+        sold=Sum('tranches__qty_sold'))
+    return render(request, 'finance/choice/shipment_list.html', {'shipments': shipments})
+
+
+@finance_staff_required
+def choice_shipment_detail(request, pk):
+    """GET /manage/finance/choice/shipments/<pk>/"""
+    shipment = get_object_or_404(ChoiceShipment, pk=pk)
+    tranches = shipment.tranches.select_related('product', 'investor').order_by('product__seller_sku', 'sequence')
+    by_owner = {}
+    for t in tranches:
+        row = by_owner.setdefault(t.owner_name, {'pieces': 0, 'value': 0})
+        row['pieces'] += t.quantity
+        row['value'] += t.quantity * t.unit_cost
+    return render(request, 'finance/choice/shipment_detail.html', {
+        'shipment': shipment,
+        'tranches': tranches,
+        'by_owner': by_owner,
+        'cannot_undo': why_shipment_cannot_be_undone(shipment),
+        'undo_url': reverse('finance:choice_shipment_undo', kwargs={'pk': shipment.pk}),
+    })
+
+
+@finance_staff_required
+def choice_shipment_undo(request, pk):
+    """POST /manage/finance/choice/shipments/<pk>/undo/"""
+    shipment = get_object_or_404(ChoiceShipment, pk=pk)
+    if request.method != 'POST':
+        return redirect('finance:choice_shipment_detail', pk=pk)
+    label = shipment.label
+    try:
+        undo_shipment(shipment, reason=_reason(request), created_by=request.user)
+    except LedgerError as exc:
+        messages.error(request, str(exc))
+        return redirect('finance:choice_shipment_detail', pk=pk)
+    messages.success(request, f'{label} undone. Its tranches are gone and their entries reversed.')
+    return redirect('finance:choice_shipment_list')

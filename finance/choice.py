@@ -60,7 +60,7 @@ from django.db.models import Count, F, Q, Sum
 from .exceptions import LedgerError
 from .models import (
     Account, ChoiceDamage, ChoiceInvestorMovement, ChoiceOrderLine,
-    ChoiceProduct, ChoiceSettlement, ChoiceTranche, Investor, StockMovement,
+    ChoiceProduct, ChoiceSettlement, ChoiceShipment, ChoiceTranche, Investor, StockMovement,
     Transaction, TransactionLine, today,
 )
 from .services import (
@@ -361,7 +361,7 @@ def open_tranches(product, lock=False):
 @db_transaction.atomic
 def add_tranche(*, product, quantity, investor=None, unit_cost=None,
                 profit_share_percent=ZERO, goods_source=ChoiceTranche.SOURCE_AT_DARAZ,
-                start_date=None, notes='', created_by=None):
+                start_date=None, notes='', shipment=None, created_by=None):
     """
     Put a block of units behind a product, at the back of its FIFO queue.
 
@@ -423,7 +423,7 @@ def add_tranche(*, product, quantity, investor=None, unit_cost=None,
         product=product, investor=investor, sequence=sequence, quantity=quantity,
         unit_cost=unit_cost, profit_share_percent=percent, goods_source=goods_source,
         start_date=start_date, notes=notes, stock_movement=movement,
-        created_by=created_by,
+        shipment=shipment, created_by=created_by,
     )
 
     txn = None
@@ -443,6 +443,78 @@ def add_tranche(*, product, quantity, investor=None, unit_cost=None,
     if movement is not None:
         StockMovement.objects.filter(pk=movement.pk).update(transaction=txn)
     return tranche
+
+
+def create_product(*, sku_id, seller_sku='', name='', item_id='', variant=None):
+    """
+    Add a Daraz Choice product by hand, before any statement mentions it — so
+    its units can be recorded as sent the day they go.
+
+    `sku_id` must be Daraz's SKU ID (Supply Chain → Manage Fulfillment SKU, or
+    the "SKU ID" column of a statement): it is how statement lines find it.
+    """
+    sku_id = (sku_id or '').strip()
+    if not sku_id:
+        raise LedgerError("Enter Daraz's SKU ID.")
+    if ChoiceProduct.objects.filter(sku_id=sku_id).exists():
+        raise LedgerError(f'A product with SKU ID {sku_id} already exists.')
+    return ChoiceProduct.objects.create(
+        sku_id=sku_id, seller_sku=(seller_sku or '').strip(),
+        name=(name or '').strip(), item_id=(item_id or '').strip(), variant=variant,
+    )
+
+
+@db_transaction.atomic
+def send_shipment(*, lines, date=None, reference='', notes='', created_by=None):
+    """
+    Record goods sent to Daraz Choice, and who funded each part.
+
+    `lines` is a list of dicts with the add_tranche arguments: product,
+    quantity, investor (None for AlphaCue), unit_cost, profit_share_percent,
+    goods_source. Each becomes a tranche at the back of its product's queue,
+    so it sells after every earlier one. All or nothing: one bad line and the
+    whole shipment is refused.
+    """
+    if not lines:
+        raise LedgerError('Add at least one product to the shipment.')
+    date = date or today()
+    shipment = ChoiceShipment.objects.create(
+        reference=(reference or '').strip()[:60], date=date,
+        notes=(notes or '')[:255], created_by=created_by,
+    )
+    for number, line in enumerate(lines, start=1):
+        try:
+            add_tranche(
+                product=line['product'], quantity=line['quantity'],
+                investor=line.get('investor'), unit_cost=line.get('unit_cost'),
+                profit_share_percent=line.get('profit_share_percent') or ZERO,
+                goods_source=line.get('goods_source') or ChoiceTranche.SOURCE_AT_DARAZ,
+                start_date=date, notes=shipment.reference, shipment=shipment,
+                created_by=created_by,
+            )
+        except LedgerError as exc:
+            raise LedgerError(f'Line {number} ({line["product"]}): {exc}')
+    return shipment
+
+
+def why_shipment_cannot_be_undone(shipment):
+    for tranche in shipment.tranches.select_related('product'):
+        blocked = why_tranche_cannot_be_removed(tranche)
+        if blocked:
+            return f'{tranche.product}: {blocked}'
+    return ''
+
+
+@db_transaction.atomic
+def undo_shipment(shipment, *, reason='', created_by=None):
+    """Take a whole shipment back — only while nothing in it has sold or been damaged."""
+    shipment = ChoiceShipment.objects.select_for_update().get(pk=shipment.pk)
+    blocked = why_shipment_cannot_be_undone(shipment)
+    if blocked:
+        raise LedgerError(blocked)
+    for tranche in list(shipment.tranches.all()):
+        remove_tranche(tranche, reason=reason or f'{shipment.label} undone', created_by=created_by)
+    shipment.delete()
 
 
 def why_tranche_cannot_be_removed(tranche):
